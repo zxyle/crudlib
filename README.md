@@ -28,6 +28,20 @@ my.execute("SELECT User FROM mysql.user;")
 pip install crudlib
 ```
 
+## MySQL drivers
+
+`mysql://` and `mysql+pymysql://` use the default PyMySQL dependency.
+To use another driver, install its package and set the URI scheme.
+
+| URI scheme | Package |
+| --- | --- |
+| `mysql+mysqlconnector://` | `mysql-connector-python` |
+| `mysql+mysqldb://` | `mysqlclient` |
+
+You can also pass `driver="mysqlconnector"`, `driver="mysqldb"` or
+`driver="pymysql"` to `MySQL`. This overrides the URI setting. All three
+drivers return rows as dictionaries.
+
 ## Features
 * MySQL
 * MariaDB

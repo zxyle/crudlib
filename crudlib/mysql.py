@@ -10,16 +10,26 @@ from crudlib.uri import UriParser
 
 
 class MySQL(DataBase):
-    def __init__(self, uri=None, debug=False):
+    def __init__(self, uri=None, debug=False, *, driver=None):
         self.uri = uri or DEFAULT_MYSQL_URI
         u = UriParser(self.uri)
-        self.connection = pymysql.connect(host=u.host,
-                                          port=u.port,
-                                          user=u.user,
-                                          password=u.password,
-                                          db=u.db,
-                                          charset=u.params.get('charset', 'utf8mb4'),
-                                          cursorclass=pymysql.cursors.DictCursor)
+        driver = (driver or u.scheme.partition("+")[2] or "pymysql").lower()
+        options = dict(host=u.host, port=u.port or 3306, user=u.user,
+                       password=u.password, charset=u.params.get("charset", "utf8mb4"))
+        self._cursor_options = {}
+        if driver == "pymysql":
+            self.connection = pymysql.connect(db=u.db, cursorclass=DictCursor, **options)
+        elif driver == "mysqlconnector":
+            import mysql.connector
+            self.connection = mysql.connector.connect(database=u.db, **options)
+            self._cursor_options["dictionary"] = True
+        elif driver == "mysqldb":
+            import MySQLdb
+            from MySQLdb.cursors import DictCursor as MySQLdbDictCursor
+            self.connection = MySQLdb.connect(db=u.db, cursorclass=MySQLdbDictCursor, **options)
+        else:
+            raise ValueError("Unsupported MySQL driver: {}".format(driver))
+
         self._open = False
         self.cursor = None
         self._debug = debug
@@ -55,7 +65,7 @@ class MySQL(DataBase):
     def _get_cursor(self):
         """return cursor object"""
         if not self._open and not self.cursor:
-            self.cursor = self.connection.cursor()
+            self.cursor = self.connection.cursor(**self._cursor_options)
             self._open = True
         return self.cursor
 
@@ -71,7 +81,7 @@ class MySQL(DataBase):
         cursor.execute(sql, data)
 
         # TODO fetchall fetchone fetchmany
-        return cursor.fetchall()
+        return cursor.fetchall() or ()
 
     def create_db(self, db_name: str = ""):
         """Create Database operation"""
@@ -210,12 +220,16 @@ class MySQL(DataBase):
 
     def __del__(self):
         """close connection and cursor"""
+        if getattr(self, "connection", None) is None:
+            return
         self.commit()
-        self._get_cursor().close()
+        if self.cursor is not None:
+            self.cursor.close()
         self.connection.close()
 
     def __repr__(self):
         expression = "version()"
         sql = f"SELECT {expression};"
         version = self.execute(sql)[0].get(expression)
-        return "MySQL:<{}> at {}.".format(version, self.connection.host_info)
+        host = getattr(self.connection, "host_info", UriParser(self.uri).host)
+        return "MySQL:<{}> at {}.".format(version, host)
